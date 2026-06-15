@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Micromouse Simulator — ESP32 + L298N</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600&display=swap');
+
+  :root {
+    --bg: #050a0f;
+    --panel: #080f17;
+    --border: #0d2233;
+    --neon-cyan: #00e5ff;
+    --neon-green: #39ff14;
+    --neon-orange: #ff6b00;
+    --neon-pink: #ff2d78;
+    --neon-yellow: #ffe600;
+    --wall: #0a3d5a;
+    --wall-glow: #1a7abf;
+    --robot-color: #00e5ff;
+    --text-dim: #3a6880;
+    --text-mid: #7ab8d4;
+    --text-bright: #c8eaf7;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text-bright);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--neon-cyan), transparent);
+    opacity: 0.6;
+  }
+  .logo {
+    font-family: 'Orbitron', monospace;
+    font-weight: 900;
+    font-size: 18px;
+    letter-spacing: 3px;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 20px rgba(0,229,255,0.6);
+  }
+  .logo span { color: var(--neon-orange); }
+  .badge {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+
+  /* MAIN LAYOUT */
+  .workspace {
+    display: grid;
+    grid-template-columns: 280px 1fr 280px;
+    gap: 0;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* PANELS */
+  .panel {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .panel:last-child { border-right: none; border-left: 1px solid var(--border); }
+
+  .panel-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* SENSOR CARD */
+  .sensor-card {
+    background: #070e16;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px;
+  }
+  .sensor-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+  }
+  .sensor-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 22px;
+    font-weight: bold;
+  }
+  .sensor-unit { font-size: 11px; color: var(--text-dim); }
+  .sensor-bar {
+    height: 3px;
+    background: #0d1e2b;
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .sensor-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.1s ease;
+  }
+
+  /* TIMER */
+  .timer-block {
+    background: #030810;
+    border: 1px solid var(--neon-cyan);
+    border-radius: 4px;
+    padding: 16px;
+    text-align: center;
+    box-shadow: 0 0 20px rgba(0,229,255,0.1), inset 0 0 20px rgba(0,229,255,0.03);
+  }
+  .timer-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--neon-cyan);
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+  }
+  .timer-display {
+    font-family: 'Orbitron', monospace;
+    font-size: 36px;
+    font-weight: 900;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 30px rgba(0,229,255,0.8);
+    letter-spacing: 4px;
+  }
+  .timer-display.running { color: var(--neon-green); text-shadow: 0 0 30px rgba(57,255,20,0.8); }
+  .timer-display.finished { color: var(--neon-orange); text-shadow: 0 0 30px rgba(255,107,0,0.8); }
+
+  .best-time {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    color: var(--neon-yellow);
+    margin-top: 8px;
+    letter-spacing: 1px;
+  }
+
+  /* BUTTONS */
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    flex: 1;
+    min-width: 80px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    padding: 9px 12px;
+    border: 1px solid;
+    border-radius: 3px;
+    cursor: pointer;
+    background: transparent;
+    transition: all 0.15s ease;
+    text-transform: uppercase;
+  }
+  .btn-cyan { color: var(--neon-cyan); border-color: var(--neon-cyan); }
+  .btn-cyan:hover { background: rgba(0,229,255,0.12); box-shadow: 0 0 12px rgba(0,229,255,0.3); }
+  .btn-green { color: var(--neon-green); border-color: var(--neon-green); }
+  .btn-green:hover { background: rgba(57,255,20,0.12); box-shadow: 0 0 12px rgba(57,255,20,0.3); }
+  .btn-orange { color: var(--neon-orange); border-color: var(--neon-orange); }
+  .btn-orange:hover { background: rgba(255,107,0,0.12); box-shadow: 0 0 12px rgba(255,107,0,0.3); }
+  .btn-pink { color: var(--neon-pink); border-color: var(--neon-pink); }
+  .btn-pink:hover { background: rgba(255,45,120,0.12); box-shadow: 0 0 12px rgba(255,45,120,0.3); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  /* MODE INDICATOR */
+  .mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 5px 12px;
+    border-radius: 2px;
+    letter-spacing: 2px;
+  }
+  .mode-explore { color: var(--neon-cyan); background: rgba(0,229,255,0.08); border: 1px solid rgba(0,229,255,0.3); }
+  .mode-race { color: var(--neon-green); background: rgba(57,255,20,0.08); border: 1px solid rgba(57,255,20,0.3); }
+  .mode-stopped { color: var(--text-dim); background: rgba(255,255,255,0.04); border: 1px solid var(--border); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .dot.pulse { animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.2; } }
+
+  /* ENCODER LOG */
+  .encoder-log {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+    background: #030810;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+    height: 100px;
+    overflow-y: auto;
+    line-height: 1.6;
+  }
+  .encoder-log .log-line { color: var(--neon-cyan); opacity: 0.7; }
+  .encoder-log .log-line.warn { color: var(--neon-orange); }
+
+  /* RECORDS TABLE */
+  .records {
+    background: #030810;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .records table { width: 100%; border-collapse: collapse; }
+  .records th {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    padding: 7px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .records td {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--text-mid);
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(13,34,51,0.5);
+  }
+  .records tr:last-child td { border-bottom: none; }
+  .records .best-row td { color: var(--neon-yellow); }
+
+  /* SPEED SLIDER */
+  .speed-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .speed-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--neon-cyan);
+    box-shadow: 0 0 8px rgba(0,229,255,0.6);
+    cursor: pointer;
+  }
+
+  /* MAZE CANVAS AREA */
+  .maze-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #030810;
+    position: relative;
+    padding: 20px;
+    gap: 16px;
+  }
+
+  canvas {
+    border: 1px solid rgba(0,229,255,0.2);
+    box-shadow: 0 0 40px rgba(0,229,255,0.08), 0 0 80px rgba(0,0,0,0.8);
+    display: block;
+  }
+
+  .maze-overlay {
+    position: absolute;
+    top: 20px; left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Orbitron', monospace;
+    font-size: 28px;
+    font-weight: 900;
+    color: var(--neon-green);
+    text-shadow: 0 0 40px rgba(57,255,20,1);
+    letter-spacing: 4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .maze-overlay.show { opacity: 1; }
+
+  /* CODE PANEL */
+  .code-block {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    line-height: 1.7;
+    color: #5a8fa8;
+    background: #030810;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px;
+    overflow-y: auto;
+    flex: 1;
+    white-space: pre;
+  }
+  .kw { color: #ff79c6; }
+  .fn { color: #50fa7b; }
+  .cm { color: #3a6880; font-style: italic; }
+  .str { color: #f1fa8c; }
+  .num { color: var(--neon-orange); }
+  .var { color: var(--neon-cyan); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">MICRO<span>MOUSE</span> SIM</div>
+  <div class="badge">ESP32 · L298N · ENCODER · ULTRASONIC</div>
+  <div id="modeDisplay" class="mode-badge mode-stopped"><div class="dot"></div> STANDBY</div>
+</header>
+
+<div class="workspace">
+
+  <!-- LEFT PANEL: SENSORS + CONTROLS -->
+  <div class="panel">
+    <div class="panel-title">⬡ Robot Controls</div>
+
+    <div class="timer-block">
+      <div class="timer-label">⏱ RACE TIMER</div>
+      <div class="timer-display" id="timerDisplay">00:00.000</div>
+      <div class="best-time" id="bestDisplay">BEST — --:--.---</div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-cyan" id="btnExplore" onclick="startExplore()">▶ EXPLORE</button>
+      <button class="btn btn-orange" id="btnStop" onclick="stopRobot()" disabled>■ STOP</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-green" id="btnRace" onclick="startRace()" disabled>⚡ START RACE</button>
+      <button class="btn btn-pink" onclick="resetAll()">↺ RESET</button>
+    </div>
+
+    <div class="speed-row">
+      <div class="speed-label">SPEED</div>
+      <input type="range" id="speedSlider" min="1" max="5" value="3" oninput="updateSpeed(this.value)">
+      <div class="speed-label" id="speedVal">×3</div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Ultrasonic Sensors (cm)</div>
+
+    <div class="sensor-card">
+      <div class="sensor-label">FRONT — HC-SR04 (TRIG:5 ECHO:18)</div>
+      <div class="sensor-value" id="distFront" style="color:var(--neon-cyan)">-- <span class="sensor-unit">cm</span></div>
+      <div class="sensor-bar"><div class="sensor-fill" id="barFront" style="width:0%;background:var(--neon-cyan)"></div></div>
+    </div>
+    <div class="sensor-card">
+      <div class="sensor-label">LEFT — HC-SR04 (TRIG:4 ECHO:19)</div>
+      <div class="sensor-value" id="distLeft" style="color:var(--neon-orange)">-- <span class="sensor-unit">cm</span></div>
+      <div class="sensor-bar"><div class="sensor-fill" id="barLeft" style="width:0%;background:var(--neon-orange)"></div></div>
+    </div>
+    <div class="sensor-card">
+      <div class="sensor-label">RIGHT — HC-SR04 (TRIG:2 ECHO:15)</div>
+      <div class="sensor-value" id="distRight" style="color:var(--neon-pink)">-- <span class="sensor-unit">cm</span></div>
+      <div class="sensor-bar"><div class="sensor-fill" id="barRight" style="width:0%;background:var(--neon-pink)"></div></div>
+    </div>
+
+    <div class="panel-title">⬡ Encoder Counts</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div class="sensor-card">
+        <div class="sensor-label">LEFT ENC (GPIO:34)</div>
+        <div class="sensor-value" id="encL" style="color:var(--neon-green);font-size:18px">0</div>
+      </div>
+      <div class="sensor-card">
+        <div class="sensor-label">RIGHT ENC (GPIO:35)</div>
+        <div class="sensor-value" id="encR" style="color:var(--neon-green);font-size:18px">0</div>
+      </div>
+    </div>
+
+    <div class="encoder-log" id="encLog"></div>
+  </div>
+
+  <!-- CENTER: MAZE CANVAS -->
+  <div class="maze-area">
+    <canvas id="mazeCanvas" width="540" height="540"></canvas>
+    <div class="maze-overlay" id="goalOverlay">🏁 GOAL REACHED!</div>
+  </div>
+
+  <!-- RIGHT PANEL: CODE + RECORDS -->
+  <div class="panel">
+    <div class="panel-title">⬡ Best Times</div>
+    <div class="records">
+      <table>
+        <thead><tr><th>#</th><th>TIME</th><th>STEPS</th></tr></thead>
+        <tbody id="recordsBody">
+          <tr><td colspan="3" style="color:var(--text-dim);font-size:10px;text-align:center;padding:12px">No runs yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ ESP32 Firmware (C++)</div>
+    <div class="code-block" id="codeBlock"><span class="cm">// Micromouse ESP32 + L298N
+// Sensors: 3x HC-SR04 + 2x Encoder</span>
+
+<span class="cm">// ── PIN DEFINITIONS ──────────────</span>
+<span class="cm">// L298N Motor A (Left)</span>
+<span class="kw">#define</span> <span class="var">IN1</span>   <span class="num">25</span>
+<span class="kw">#define</span> <span class="var">IN2</span>   <span class="num">26</span>
+<span class="kw">#define</span> <span class="var">ENA</span>   <span class="num">32</span>  <span class="cm">// PWM</span>
+<span class="cm">// L298N Motor B (Right)</span>
+<span class="kw">#define</span> <span class="var">IN3</span>   <span class="num">27</span>
+<span class="kw">#define</span> <span class="var">IN4</span>   <span class="num">14</span>
+<span class="kw">#define</span> <span class="var">ENB</span>   <span class="num">33</span>  <span class="cm">// PWM</span>
+<span class="cm">// Ultrasonic</span>
+<span class="kw">#define</span> <span class="var">TRIG_F</span>  <span class="num">5</span>
+<span class="kw">#define</span> <span class="var">ECHO_F</span>  <span class="num">18</span>
+<span class="kw">#define</span> <span class="var">TRIG_L</span>  <span class="num">4</span>
+<span class="kw">#define</span> <span class="var">ECHO_L</span>  <span class="num">19</span>
+<span class="kw">#define</span> <span class="var">TRIG_R</span>  <span class="num">2</span>
+<span class="kw">#define</span> <span class="var">ECHO_R</span>  <span class="num">15</span>
+<span class="cm">// Encoders</span>
+<span class="kw">#define</span> <span class="var">ENC_L</span>  <span class="num">34</span>
+<span class="kw">#define</span> <span class="var">ENC_R</span>  <span class="num">35</span>
+
+<span class="cm">// ── GLOBALS ──────────────────────</span>
+<span class="kw">volatile long</span> <span class="var">encLeft</span>  = <span class="num">0</span>;
+<span class="kw">volatile long</span> <span class="var">encRight</span> = <span class="num">0</span>;
+<span class="kw">int</span> <span class="var">baseSpeed</span> = <span class="num">180</span>;
+<span class="kw">bool</span> <span class="var">raceMode</span> = <span class="kw">false</span>;
+
+<span class="cm">// ── SETUP ────────────────────────</span>
+<span class="kw">void</span> <span class="fn">setup</span>() {
+  Serial.<span class="fn">begin</span>(<span class="num">115200</span>);
+
+  <span class="cm">// Motor pins</span>
+  pinMode(<span class="var">IN1</span>, OUTPUT); pinMode(<span class="var">IN2</span>, OUTPUT);
+  pinMode(<span class="var">IN3</span>, OUTPUT); pinMode(<span class="var">IN4</span>, OUTPUT);
+  ledcSetup(<span class="num">0</span>,<span class="num">5000</span>,<span class="num">8</span>); ledcAttachPin(<span class="var">ENA</span>,<span class="num">0</span>);
+  ledcSetup(<span class="num">1</span>,<span class="num">5000</span>,<span class="num">8</span>); ledcAttachPin(<span class="var">ENB</span>,<span class="num">1</span>);
+
+  <span class="cm">// Ultrasonic pins</span>
+  <span class="kw">for</span>(<span class="kw">int</span> t:{<span class="var">TRIG_F</span>,<span class="var">TRIG_L</span>,<span class="var">TRIG_R</span>})
+    pinMode(t, OUTPUT);
+  <span class="kw">for</span>(<span class="kw">int</span> e:{<span class="var">ECHO_F</span>,<span class="var">ECHO_L</span>,<span class="var">ECHO_R</span>})
+    pinMode(e, INPUT);
+
+  <span class="cm">// Encoder interrupts</span>
+  attachInterrupt(<span class="var">ENC_L</span>, [](){<span class="var">encLeft</span>++;},
+                  RISING);
+  attachInterrupt(<span class="var">ENC_R</span>, [](){<span class="var">encRight</span>++;},
+                  RISING);
+}
+
+<span class="cm">// ── LOOP ─────────────────────────</span>
+<span class="kw">void</span> <span class="fn">loop</span>() {
+  <span class="kw">float</span> <span class="var">dF</span> = <span class="fn">readDist</span>(<span class="var">TRIG_F</span>,<span class="var">ECHO_F</span>);
+  <span class="kw">float</span> <span class="var">dL</span> = <span class="fn">readDist</span>(<span class="var">TRIG_L</span>,<span class="var">ECHO_L</span>);
+  <span class="kw">float</span> <span class="var">dR</span> = <span class="fn">readDist</span>(<span class="var">TRIG_R</span>,<span class="var">ECHO_R</span>);
+
+  <span class="cm">// Wall threshold: 12 cm</span>
+  <span class="kw">if</span> (<span class="var">dF</span> > <span class="num">12</span>) {
+    <span class="fn">moveForward</span>(<span class="var">baseSpeed</span>);
+  } <span class="kw">else if</span> (<span class="var">dL</span> > <span class="var">dR</span>) {
+    <span class="fn">turnLeft</span>();
+  } <span class="kw">else</span> {
+    <span class="fn">turnRight</span>();
+  }
+  delay(<span class="num">20</span>);
+}
+
+<span class="cm">// ── MOTOR FUNCTIONS ──────────────</span>
+<span class="kw">void</span> <span class="fn">moveForward</span>(<span class="kw">int</span> spd) {
+  digitalWrite(<span class="var">IN1</span>,HIGH); digitalWrite(<span class="var">IN2</span>,LOW);
+  digitalWrite(<span class="var">IN3</span>,HIGH); digitalWrite(<span class="var">IN4</span>,LOW);
+  ledcWrite(<span class="num">0</span>,spd);  ledcWrite(<span class="num">1</span>,spd);
+}
+<span class="kw">void</span> <span class="fn">turnLeft</span>() {
+  digitalWrite(<span class="var">IN1</span>,LOW);  digitalWrite(<span class="var">IN2</span>,HIGH);
+  digitalWrite(<span class="var">IN3</span>,HIGH); digitalWrite(<span class="var">IN4</span>,LOW);
+  ledcWrite(<span class="num">0</span>,<span class="num">160</span>); ledcWrite(<span class="num">1</span>,<span class="num">160</span>);
+  delay(<span class="num">300</span>);
+}
+<span class="kw">void</span> <span class="fn">turnRight</span>() {
+  digitalWrite(<span class="var">IN1</span>,HIGH); digitalWrite(<span class="var">IN2</span>,LOW);
+  digitalWrite(<span class="var">IN3</span>,LOW);  digitalWrite(<span class="var">IN4</span>,HIGH);
+  ledcWrite(<span class="num">0</span>,<span class="num">160</span>); ledcWrite(<span class="num">1</span>,<span class="num">160</span>);
+  delay(<span class="num">300</span>);
+}
+<span class="kw">void</span> <span class="fn">stopMotors</span>() {
+  digitalWrite(<span class="var">IN1</span>,LOW); digitalWrite(<span class="var">IN2</span>,LOW);
+  digitalWrite(<span class="var">IN3</span>,LOW); digitalWrite(<span class="var">IN4</span>,LOW);
+  ledcWrite(<span class="num">0</span>,<span class="num">0</span>); ledcWrite(<span class="num">1</span>,<span class="num">0</span>);
+}
+
+<span class="cm">// ── ULTRASONIC ───────────────────</span>
+<span class="kw">float</span> <span class="fn">readDist</span>(<span class="kw">int</span> trig,<span class="kw">int</span> echo) {
+  digitalWrite(trig,LOW); delayMicroseconds(<span class="num">2</span>);
+  digitalWrite(trig,HIGH); delayMicroseconds(<span class="num">10</span>);
+  digitalWrite(trig,LOW);
+  <span class="kw">long</span> dur = pulseIn(echo,HIGH,<span class="num">30000</span>);
+  <span class="kw">return</span> dur * <span class="num">0.0343</span> / <span class="num">2.0</span>;
+}</div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+//  MAZE DEFINITION  (16x16 grid)
+//  Each cell: bitmask  N=1 S=2 W=4 E=8
+// ══════════════════════════════════════════════
+const COLS = 16, ROWS = 16;
+const canvas = document.getElementById('mazeCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width / COLS;  // cell width
+const H = canvas.height / ROWS; // cell height
+
+// Build maze walls (1=North wall, 2=South, 4=West, 8=East)
+// 0 = no wall on that side  (open)
+// We define all walls as present then carve paths
+let walls = [];
+for (let r = 0; r < ROWS; r++) {
+  walls.push([]);
+  for (let c = 0; c < COLS; c++) {
+    walls[r].push(15); // all walls
+  }
+}
+
+// Carve using recursive backtracker
+function carve(r, c, visited) {
+  visited[r][c] = true;
+  const dirs = [{dr:-1,dc:0,rmW:1,nmW:2},{dr:1,dc:0,rmW:2,nmW:1},{dr:0,dc:-1,rmW:4,nmW:8},{dr:0,dc:1,rmW:8,nmW:4}];
+  dirs.sort(()=>Math.random()-0.5);
+  for (const d of dirs) {
+    const nr=r+d.dr, nc=c+d.dc;
+    if (nr<0||nr>=ROWS||nc<0||nc>=COLS||visited[nr][nc]) continue;
+    walls[r][c] &= ~d.rmW;
+    walls[nr][nc] &= ~d.nmW;
+    carve(nr,nc,visited);
+  }
+}
+
+function generateMaze() {
+  walls = [];
+  for (let r=0;r<ROWS;r++){walls.push([]);for(let c=0;c<COLS;c++)walls[r].push(15);}
+  const vis=[];
+  for(let r=0;r<ROWS;r++){vis.push([]);for(let c=0;c<COLS;c++)vis[r].push(false);}
+  carve(0,0,vis);
+  // Ensure goal area (7,7)-(8,8) is open inside
+  walls[7][7] &= ~8; walls[7][8] &= ~4;
+  walls[8][7] &= ~8; walls[8][8] &= ~4;
+  walls[7][7] &= ~2; walls[8][7] &= ~1;
+  walls[7][8] &= ~2; walls[8][8] &= ~1;
+}
+generateMaze();
+
+// ══════════════════════════════════════════════
+//  ROBOT STATE
+// ══════════════════════════════════════════════
+const DIRS = [{dr:0,dc:1},{dr:1,dc:0},{dr:0,dc:-1},{dr:-1,dc:0}]; // E S W N
+let robot = { r:0, c:0, dir:0 }; // dir: 0=E,1=S,2=W,3=N
+let trailMap = [];       // {r,c,intensity}[]
+let visitedCells = [];
+let encLeft=0, encRight=0;
+let mode = 'stopped'; // 'explore','race','stopped'
+let timerStart=0, timerElapsed=0, timerInterval=null;
+let bestTime=Infinity, runRecords=[];
+let robotAnim={x:0,y:0,tx:0,ty:0,progress:1};
+let speed=3;
+let stepQueue=[];
+let stepping=false;
+let totalSteps=0;
+
+for(let r=0;r<ROWS;r++){visitedCells.push([]);for(let c=0;c<COLS;c++)visitedCells[r].push(false);}
+
+function cellToPixel(r,c){return {x:c*W+W/2, y:r*H+H/2};}
+
+// ══════════════════════════════════════════════
+//  PATHFINDING  (flood fill from start to goal)
+// ══════════════════════════════════════════════
+const GOAL_R=7, GOAL_C=7;
+function floodFill(startR, startC){
+  const dist=[];
+  for(let r=0;r<ROWS;r++){dist.push([]);for(let c=0;c<COLS;c++)dist[r].push(Infinity);}
+  const q=[[GOAL_R,GOAL_C],[GOAL_R,GOAL_C+1],[GOAL_R+1,GOAL_C],[GOAL_R+1,GOAL_C+1]];
+  for(const [r,c] of q) dist[r][c]=0;
+  let head=0;
+  while(head<q.length){
+    const [r,c]=q[head++];
+    for(let d=0;d<4;d++){
+      const {dr,dc}=DIRS[d];
+      const nr=r+dr,nc=c+dc;
+      if(nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+      // check wall between (r,c) and (nr,nc)
+      // DIRS: 0=E(dc+1)=8, 1=S(dr+1)=2, 2=W(dc-1)=4, 3=N(dr-1)=1
+      const wallMasks=[8,2,4,1];
+      if(walls[r][c]&wallMasks[d]) continue; // wall blocks
+      if(dist[nr][nc]===Infinity){
+        dist[nr][nc]=dist[r][c]+1;
+        q.push([nr,nc]);
+      }
+    }
+  }
+  // trace path
+  const path=[[startR,startC]];
+  let cr=startR,cc=startC;
+  const wallMasks=[8,2,4,1];
+  while(!(cr>=GOAL_R&&cr<=GOAL_R+1&&cc>=GOAL_C&&cc<=GOAL_C+1)){
+    let best=Infinity,br=cr,bc=cc;
+    for(let d=0;d<4;d++){
+      if(walls[cr][cc]&wallMasks[d]) continue;
+      const {dr,dc}=DIRS[d];
+      const nr=cr+dr,nc=cc+dc;
+      if(nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+      if(dist[nr][nc]<best){best=dist[nr][nc];br=nr;bc=nc;}
+    }
+    if(br===cr&&bc===cc) break;
+    cr=br;cc=bc;
+    path.push([cr,cc]);
+  }
+  return path;
+}
+
+// ══════════════════════════════════════════════
+//  DRAWING
+// ══════════════════════════════════════════════
+function drawMaze(){
+  ctx.fillStyle='#030810';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Goal glow
+  const gx=GOAL_C*W, gy=GOAL_R*H;
+  const grad=ctx.createRadialGradient(gx+W,gy+H,2,gx+W,gy+H,W*2.5);
+  grad.addColorStop(0,'rgba(57,255,20,0.15)');
+  grad.addColorStop(1,'transparent');
+  ctx.fillStyle=grad;
+  ctx.fillRect(gx,gy,W*2,H*2);
+
+  // Draw neon trail
+  for(const t of trailMap){
+    const px=t.c*W, py=t.r*H;
+    const alpha=t.intensity*0.7;
+    ctx.fillStyle=`rgba(0,229,255,${alpha*0.15})`;
+    ctx.fillRect(px+1,py+1,W-2,H-2);
+    // neon dot center
+    ctx.beginPath();
+    ctx.arc(px+W/2,py+H/2,3,0,Math.PI*2);
+    ctx.fillStyle=`rgba(0,229,255,${alpha})`;
+    ctx.shadowColor='#00e5ff';
+    ctx.shadowBlur=12*alpha;
+    ctx.fill();
+    ctx.shadowBlur=0;
+  }
+
+  // Draw walls
+  for(let r=0;r<ROWS;r++){
+    for(let c=0;c<COLS;c++){
+      const x=c*W, y=r*H;
+      const w=walls[r][c];
+      ctx.strokeStyle='#0a3d5a';
+      ctx.lineWidth=2;
+      ctx.shadowColor='#1a7abf';
+      ctx.shadowBlur=4;
+      if(w&1){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+W,y);ctx.stroke();}       // N
+      if(w&2){ctx.beginPath();ctx.moveTo(x,y+H);ctx.lineTo(x+W,y+H);ctx.stroke();}   // S
+      if(w&4){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+H);ctx.stroke();}       // W
+      if(w&8){ctx.beginPath();ctx.moveTo(x+W,y);ctx.lineTo(x+W,y+H);ctx.stroke();}  // E
+      ctx.shadowBlur=0;
+    }
+  }
+
+  // Start marker
+  ctx.fillStyle='rgba(255,230,0,0.12)';
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#ffe600';
+  ctx.font=`${W*0.4}px Orbitron`;
+  ctx.textAlign='center';
+  ctx.fillText('S',W/2,H/2+W*0.14);
+
+  // Goal marker
+  ctx.fillStyle='rgba(57,255,20,0.12)';
+  ctx.fillRect(GOAL_C*W,GOAL_R*H,W*2,H*2);
+  ctx.fillStyle='#39ff14';
+  ctx.font=`${W*0.45}px Orbitron`;
+  ctx.fillText('G',GOAL_C*W+W,GOAL_R*H+H+W*0.16);
+
+  // Robot
+  const rx=robotAnim.x, ry=robotAnim.y;
+  const rr=W*0.38;
+  // glow
+  const rg=ctx.createRadialGradient(rx,ry,0,rx,ry,rr*2);
+  rg.addColorStop(0,'rgba(0,229,255,0.4)');
+  rg.addColorStop(1,'transparent');
+  ctx.fillStyle=rg;
+  ctx.beginPath();ctx.arc(rx,ry,rr*2,0,Math.PI*2);ctx.fill();
+  // body
+  ctx.beginPath();ctx.arc(rx,ry,rr,0,Math.PI*2);
+  ctx.fillStyle='#00e5ff';
+  ctx.shadowColor='#00e5ff';ctx.shadowBlur=20;
+  ctx.fill();ctx.shadowBlur=0;
+  // direction arrow
+  const dv=DIRS[robot.dir];
+  ctx.beginPath();
+  ctx.moveTo(rx+dv.dc*rr*0.85,ry+dv.dr*rr*0.85);
+  ctx.lineTo(rx-dv.dc*rr*0.5+dv.dr*rr*0.4,ry-dv.dr*rr*0.5+dv.dc*rr*0.4);
+  ctx.lineTo(rx-dv.dc*rr*0.5-dv.dr*rr*0.4,ry-dv.dr*rr*0.5-dv.dc*rr*0.4);
+  ctx.closePath();
+  ctx.fillStyle='#030810';ctx.fill();
+}
+
+// ══════════════════════════════════════════════
+//  ANIMATION LOOP
+// ══════════════════════════════════════════════
+let lastTime=0;
+function animate(ts){
+  const dt=ts-lastTime; lastTime=ts;
+  const animSpeed=speed*0.012;
+
+  if(robotAnim.progress<1){
+    robotAnim.progress=Math.min(1,robotAnim.progress+dt*animSpeed);
+    const t=easeInOut(robotAnim.progress);
+    robotAnim.x=lerp(robotAnim.sx,robotAnim.tx,t);
+    robotAnim.y=lerp(robotAnim.sy,robotAnim.ty,t);
+  } else if(stepQueue.length>0 && !stepping){
+    doStep();
+  }
+
+  drawMaze();
+  updateSensorUI();
+  requestAnimationFrame(animate);
+}
+
+function lerp(a,b,t){return a+(b-a)*t;}
+function easeInOut(t){return t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2;}
+
+// ══════════════════════════════════════════════
+//  ROBOT LOGIC
+// ══════════════════════════════════════════════
+function queueMove(r,c){
+  stepQueue.push({r,c});
+}
+
+function doStep(){
+  if(stepQueue.length===0){stepping=false;return;}
+  stepping=true;
+  const {r,c}=stepQueue.shift();
+  const prev={r:robot.r,c:robot.c};
+
+  // Determine direction
+  const dr=r-robot.r, dc=c-robot.c;
+  if(dc===1)robot.dir=0;
+  else if(dr===1)robot.dir=1;
+  else if(dc===-1)robot.dir=2;
+  else robot.dir=3;
+
+  robot.r=r; robot.c=c;
+
+  // Animate
+  const tp=cellToPixel(r,c);
+  robotAnim.sx=robotAnim.x; robotAnim.sy=robotAnim.y;
+  robotAnim.tx=tp.x; robotAnim.ty=tp.y;
+  robotAnim.progress=0;
+
+  // Encoder simulation
+  encLeft+=Math.floor(12+Math.random()*4);
+  encRight+=Math.floor(12+Math.random()*4);
+  totalSteps++;
+
+  // Trail
+  if(!visitedCells[r][c]){
+    visitedCells[r][c]=true;
+    trailMap.push({r,c,intensity:1});
+  } else {
+    const t=trailMap.find(t=>t.r===r&&t.c===c);
+    if(t)t.intensity=Math.min(1,t.intensity+0.2);
+  }
+
+  // Log
+  addLog(`STEP ${totalSteps}: (${prev.r},${prev.c})→(${r},${c}) enc:${encLeft}/${encRight}`);
+
+  // Check goal
+  if(r>=GOAL_R&&r<=GOAL_R+1&&c>=GOAL_C&&c<=GOAL_C+1){
+    if(mode==='race'){
+      setTimeout(onGoalReached,400);
+    }
+  }
+
+  setTimeout(()=>{stepping=false;},1000/(speed*3));
+}
+
+// ══════════════════════════════════════════════
+//  SENSOR UI
+// ══════════════════════════════════════════════
+function getSensorDists(){
+  const wallMasks=[8,2,4,1];
+  const fIdx=robot.dir;
+  const lIdx=(robot.dir+3)%4;
+  const rIdx=(robot.dir+1)%4;
+  function wallDist(cellR,cellC,dirIdx){
+    if(walls[cellR][cellC]&wallMasks[dirIdx]) return (2+Math.random()*1).toFixed(1);
+    const {dr,dc}=DIRS[dirIdx];
+    const nr=cellR+dr,nc=cellC+dc;
+    if(nr<0||nr>=ROWS||nc<0||nc>=COLS) return (2+Math.random()*1).toFixed(1);
+    if(walls[nr][nc]&wallMasks[dirIdx]) return (14+Math.random()*2).toFixed(1);
+    return (28+Math.random()*4).toFixed(1);
+  }
+  return {
+    f:parseFloat(wallDist(robot.r,robot.c,fIdx)),
+    l:parseFloat(wallDist(robot.r,robot.c,lIdx)),
+    r:parseFloat(wallDist(robot.r,robot.c,rIdx))
+  };
+}
+
+function updateSensorUI(){
+  if(mode==='stopped'){
+    ['Front','Left','Right'].forEach(s=>{
+      document.getElementById('dist'+s).innerHTML='-- <span class="sensor-unit">cm</span>';
+      document.getElementById('bar'+s.charAt(0).toUpperCase()+s.slice(1)).style.width='0%';
+    });
+    document.getElementById('encL').textContent=encLeft;
+    document.getElementById('encR').textContent=encRight;
+    return;
+  }
+  const d=getSensorDists();
+  const maxD=40;
+  document.getElementById('distFront').innerHTML=`${d.f} <span class="sensor-unit">cm</span>`;
+  document.getElementById('distLeft').innerHTML=`${d.l} <span class="sensor-unit">cm</span>`;
+  document.getElementById('distRight').innerHTML=`${d.r} <span class="sensor-unit">cm</span>`;
+  document.getElementById('barFront').style.width=`${Math.min(100,(1-d.f/maxD)*100)}%`;
+  document.getElementById('barLeft').style.width=`${Math.min(100,(1-d.l/maxD)*100)}%`;
+  document.getElementById('barRight').style.width=`${Math.min(100,(1-d.r/maxD)*100)}%`;
+  document.getElementById('encL').textContent=encLeft;
+  document.getElementById('encR').textContent=encRight;
+}
+
+// ══════════════════════════════════════════════
+//  EXPLORE MODE  — wander the maze slowly
+// ══════════════════════════════════════════════
+let exploreInterval=null;
+let exploredCellCount=0;
+
+function startExplore(){
+  if(mode==='race') return;
+  mode='explore';
+  setModeDisplay('EXPLORING','explore');
+  document.getElementById('btnExplore').disabled=true;
+  document.getElementById('btnStop').disabled=false;
+  document.getElementById('btnRace').disabled=false;
+  addLog('--- EXPLORE MODE START ---','warn');
+
+  // Run DFS-ish exploration
+  doExploreStep();
+}
+
+let exploreStack=[[0,0]];
+let exploreVisit=[];
+for(let r=0;r<ROWS;r++){exploreVisit.push([]);for(let c=0;c<COLS;c++)exploreVisit[r].push(false);}
+exploreVisit[0][0]=true;
+
+function doExploreStep(){
+  if(mode!=='explore') return;
+  if(exploreStack.length===0){
+    addLog('--- EXPLORE COMPLETE ---','warn');
+    return;
+  }
+  const wallMasks=[8,2,4,1];
+  const [cr,cc]=exploreStack[exploreStack.length-1];
+  const dirs=[...Array(4).keys()].sort(()=>Math.random()-0.5);
+  let moved=false;
+  for(const d of dirs){
+    if(walls[cr][cc]&wallMasks[d]) continue;
+    const {dr,dc}=DIRS[d];
+    const nr=cr+dr,nc=cc+dc;
+    if(nr<0||nr>=ROWS||nc<0||nc>=COLS||exploreVisit[nr][nc]) continue;
+    exploreVisit[nr][nc]=true;
+    exploreStack.push([nr,nc]);
+    queueMove(nr,nc);
+    moved=true;
+    break;
+  }
+  if(!moved) exploreStack.pop();
+
+  const delay=Math.max(60,200/speed);
+  exploreInterval=setTimeout(doExploreStep, delay);
+}
+
+// ══════════════════════════════════════════════
+//  RACE MODE
+// ══════════════════════════════════════════════
+function startRace(){
+  if(mode==='explore') { clearTimeout(exploreInterval); }
+  mode='race';
+  setModeDisplay('RACING','race');
+  // Reset robot position
+  robot.r=0;robot.c=0;robot.dir=0;
+  const sp=cellToPixel(0,0);
+  robotAnim.x=sp.x;robotAnim.y=sp.y;
+  robotAnim.tx=sp.x;robotAnim.ty=sp.y;
+  robotAnim.progress=1;
+  stepQueue=[];stepping=false;
+
+  // Find shortest path
+  const path=floodFill(0,0);
+  addLog(`--- RACE START — path ${path.length} cells ---`,'warn');
+
+  // Start timer
+  timerStart=performance.now();
+  timerElapsed=0;
+  timerInterval=setInterval(updateTimerDisplay,13);
+
+  document.getElementById('btnRace').disabled=true;
+  document.getElementById('btnExplore').disabled=true;
+  document.getElementById('btnStop').disabled=false;
+
+  // Queue all steps
+  for(let i=1;i<path.length;i++) queueMove(path[i][0],path[i][1]);
+}
+
+function onGoalReached(){
+  const elapsed=(performance.now()-timerStart);
+  clearInterval(timerInterval);
+  timerElapsed=elapsed;
+  mode='stopped';
+  setModeDisplay('STANDBY','stopped');
+
+  document.getElementById('timerDisplay').className='timer-display finished';
+  document.getElementById('btnRace').disabled=false;
+  document.getElementById('btnExplore').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+
+  // Record
+  runRecords.push({time:elapsed,steps:totalSteps});
+  runRecords.sort((a,b)=>a.time-b.time);
+  if(elapsed<bestTime){
+    bestTime=elapsed;
+    document.getElementById('bestDisplay').textContent=`BEST — ${fmtTime(bestTime)}`;
+  }
+  updateRecordsTable();
+
+  // Show overlay
+  const ov=document.getElementById('goalOverlay');
+  ov.classList.add('show');
+  setTimeout(()=>ov.classList.remove('show'),2200);
+
+  addLog(`--- GOAL! Time: ${fmtTime(elapsed)} ---`,'warn');
+  stepQueue=[];
+}
+
+// ══════════════════════════════════════════════
+//  TIMER
+// ══════════════════════════════════════════════
+function updateTimerDisplay(){
+  const el=performance.now()-timerStart;
+  document.getElementById('timerDisplay').textContent=fmtTime(el);
+  document.getElementById('timerDisplay').className='timer-display running';
+}
+
+function fmtTime(ms){
+  const m=Math.floor(ms/60000);
+  const s=Math.floor((ms%60000)/1000);
+  const cs=Math.floor(ms%1000);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(cs).padStart(3,'0')}`;
+}
+
+// ══════════════════════════════════════════════
+//  UI HELPERS
+// ══════════════════════════════════════════════
+function stopRobot(){
+  mode='stopped';
+  clearTimeout(exploreInterval);
+  clearInterval(timerInterval);
+  stepQueue=[];stepping=false;
+  setModeDisplay('STANDBY','stopped');
+  document.getElementById('btnRace').disabled=false;
+  document.getElementById('btnExplore').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+  addLog('--- STOPPED ---','warn');
+}
+
+function resetAll(){
+  stopRobot();
+  generateMaze();
+  robot={r:0,c:0,dir:0};
+  const sp=cellToPixel(0,0);
+  robotAnim={x:sp.x,y:sp.y,tx:sp.x,ty:sp.y,sx:sp.x,sy:sp.y,progress:1};
+  trailMap=[];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){visitedCells[r][c]=false;exploreVisit[r][c]=false;}
+  exploreVisit[0][0]=true;
+  exploreStack=[[0,0]];
+  encLeft=0;encRight=0;totalSteps=0;
+  document.getElementById('timerDisplay').textContent='00:00.000';
+  document.getElementById('timerDisplay').className='timer-display';
+  document.getElementById('encLog').innerHTML='';
+  addLog('--- MAZE REGENERATED ---','warn');
+}
+
+function setModeDisplay(txt,cls){
+  const el=document.getElementById('modeDisplay');
+  el.className=`mode-badge mode-${cls}`;
+  const dot=document.createElement('div');dot.className='dot'+(cls!=='stopped'?' pulse':'');
+  el.innerHTML='';
+  el.appendChild(dot);
+  el.append(' '+txt);
+}
+
+function updateSpeed(v){
+  speed=parseInt(v);
+  document.getElementById('speedVal').textContent=`×${v}`;
+}
+
+function addLog(msg,type=''){
+  const log=document.getElementById('encLog');
+  const line=document.createElement('div');
+  line.className='log-line'+(type?' '+type:'');
+  const now=new Date();
+  line.textContent=`[${String(now.getSeconds()).padStart(2,'0')}.${String(now.getMilliseconds()).padStart(3,'0')}] ${msg}`;
+  log.appendChild(line);
+  if(log.children.length>80) log.removeChild(log.firstChild);
+  log.scrollTop=log.scrollHeight;
+}
+
+function updateRecordsTable(){
+  const tbody=document.getElementById('recordsBody');
+  tbody.innerHTML='';
+  runRecords.slice(0,6).forEach((rec,i)=>{
+    const tr=document.createElement('tr');
+    if(i===0) tr.className='best-row';
+    tr.innerHTML=`<td>${i+1}</td><td>${fmtTime(rec.time)}</td><td>${rec.steps}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+const sp=cellToPixel(0,0);
+robotAnim={x:sp.x,y:sp.y,tx:sp.x,ty:sp.y,sx:sp.x,sy:sp.y,progress:1};
+addLog('MICROMOUSE SIM READY','warn');
+addLog('Press EXPLORE to map maze','');
+addLog('Press START RACE for timed run','');
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
